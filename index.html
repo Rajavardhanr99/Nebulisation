@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ventilator Liberation Simulator – Physiology Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Inter",sans-serif;background:radial-gradient(circle at top,#e5edf8 0,#f9fbff 45%,#edf2f7 100%);}
+    .card{background:rgba(255,255,255,0.85);backdrop-filter:blur(16px);border-radius:1.5rem;box-shadow:0 18px 40px rgba(15,23,42,0.15);padding:1.25rem;}
+    .var-row{display:flex;justify-content:space-between;padding:0.2rem 0;font-size:0.82rem;border-bottom:1px solid #e5e7eb;}
+    .badge{border-radius:999px;padding:0.1rem 0.45rem;font-size:0.75rem;font-weight:600;}
+    .badge-ok{background:#dcfce7;color:#166534;}
+    .badge-warn{background:#fef3c7;color:#92400e;}
+    .badge-bad{background:#fee2e2;color:#b91c1c;}
+    .btn{padding:0.55rem 0.9rem;border-radius:0.9rem;font-weight:600;font-size:0.86rem;transition:all 0.2s;}
+    .btn-blue{background:#2563eb;color:white;box-shadow:0 4px 14px rgba(37,99,235,0.45);}
+    .btn-blue:hover:not(:disabled){background:#1d4ed8;transform:translateY(-2px);}
+    .btn-ghost{background:white;border:1px solid #d1d5db;}
+    .btn-ghost:hover:not(:disabled){background:#f3f4f6;}
+    button:disabled{opacity:0.45;cursor:not-allowed;transform:none!important;box-shadow:none!important;}
+    #log-area{max-height:360px;overflow-y:auto;}
+    .log-entry{font-size:0.8rem;padding:0.3rem 0;border-bottom:1px solid #e5e7eb;}
+    .log-tag{font-weight:600;margin-right:0.35rem;}
+    .log-info{color:#047857;}
+    .log-fail{color:#b91c1c;}
+    .log-success{color:#065f46;}
+    .modal-overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(15,23,42,0.55);backdrop-filter:blur(10px);z-index:50;}
+    .modal-overlay.active{display:flex;}
+  </style>
+</head>
+<body class="p-4 md:p-8">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <header class="text-center">
+      <h1 class="text-3xl md:text-4xl font-extrabold text-slate-900">Ventilator Liberation Simulator</h1>
+      <p class="text-sm md:text-base text-slate-600 mt-1">Integrated physiology engine for SBT readiness and extubation strategy.</p>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+      <!-- LEFT DASHBOARD -->
+      <section class="card lg:col-span-1">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-semibold text-slate-800">Patient Dashboard</h2>
+          <span class="text-xs px-2 py-1 rounded-full bg-slate-100 text-slate-600">
+            Day <span id="ui-day">1</span> • Vent <span id="ui-vent">1</span>
+          </span>
+        </div>
+        <p class="text-xs text-slate-500 mb-2" id="ui-scenario-label">Scenario: None selected</p>
+
+        <div class="border rounded-xl p-3 mb-3 bg-slate-50/70">
+          <div class="var-row"><span class="font-medium">Weaning Category</span><span id="ui-wean-cat" class="badge badge-ok">Simple</span></div>
+          <div class="var-row"><span>SBT Attempts</span><span id="ui-sbt-count">0</span></div>
+          <div class="var-row"><span>Failed Weans</span><span id="ui-fails">0</span></div>
+        </div>
+
+        <h3 class="text-sm font-semibold text-slate-700 mb-1">Gas Exchange & Mechanics</h3>
+        <div class="border rounded-xl p-3 mb-3">
+          <div class="var-row"><span>PF Ratio</span><span><span id="pf-val">320</span> <span id="pf-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>RSBI</span><span><span id="rsbi-val">45</span> <span id="rsbi-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>Cstat</span><span><span id="cstat-val">36</span> mL/cmH₂O <span id="cstat-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>VD/VT</span><span><span id="vdvt-val">0.32</span> <span id="vdvt-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>TV/kg</span><span><span id="tvkg-val">6.8</span> mL/kg <span id="tvkg-badge" class="badge badge-ok">OK</span></span></div>
+        </div>
+
+        <h3 class="text-sm font-semibold text-slate-700 mb-1">Ventilatory Control & Load</h3>
+        <div class="border rounded-xl p-3 mb-3">
+          <div class="var-row"><span>PaCO₂</span><span><span id="paco2-val">44</span> mmHg <span id="paco2-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>pH</span><span><span id="ph-val">7.38</span> <span id="ph-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>P0.1</span><span><span id="p01-val">2.2</span> cmH₂O <span id="p01-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>WOB</span><span><span id="wob-val">0.9</span> J/L <span id="wob-badge" class="badge badge-ok">OK</span></span></div>
+          <div class="var-row"><span>MIP/NIF</span><span><span id="mip-val">-30</span> cmH₂O <span id="mip-badge" class="badge badge-ok">OK</span></span></div>
+        </div>
+
+        <h3 class="text-sm font-semibold text-slate-700 mb-1">Airway & Neurologic</h3>
+        <div class="border rounded-xl p-3">
+          <div class="var-row"><span>Cuff Leak</span><span><span id="cuff-val">22</span>% <span id="cuff-badge" class="badge badge-ok">Safe</span></span></div>
+          <div class="var-row"><span>Cognitive State</span><span id="ui-cog">Calm / Interactive</span></div>
+          <div class="var-row"><span>Sepsis Burden</span><span id="ui-sepsis">Low</span></div>
+          <div class="var-row"><span>Cardiac Reserve</span><span id="ui-cardio">Preserved</span></div>
+        </div>
+      </section>
+
+      <!-- RIGHT SIDE -->
+      <section class="lg:col-span-3 space-y-5">
+        <div class="card">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-lg font-semibold text-slate-800">1. Select Patient Scenario</h2>
+            <span class="text-xs text-slate-500">Each profile has a different failure phenotype.</span>
+          </div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+            <button class="btn btn-ghost" onclick="startScenario('simple')">1. Simple</button>
+            <button class="btn btn-ghost" onclick="startScenario('cardiac')">2. Cardiac WiPO</button>
+            <button class="btn btn-ghost" onclick="startScenario('neuromuscular')">3. CIAW/DD</button>
+            <button class="btn btn-ghost" onclick="startScenario('metabolic')">4. Metabolic</button>
+            <button class="btn btn-ghost" onclick="startScenario('airway')">5. Airway Stridor</button>
+            <button class="btn btn-ghost" onclick="startScenario('copd')">6. COPD Auto-PEEP</button>
+            <button class="btn btn-ghost" onclick="startScenario('sepsis')">7. Persistent Sepsis</button>
+            <button class="btn btn-ghost" onclick="startScenario('cognitive')">8. Delirium</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="text-lg font-semibold text-slate-800 mb-2">2. Weaning Workflow</h2>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm mb-3">
+            <button id="btn-screen" class="btn btn-blue" onclick="runWeanScreen()" disabled>Daily Wean Screen</button>
+            <button id="btn-sbt" class="btn btn-blue" onclick="runSBT()" disabled>Perform SBT</button>
+            <button id="btn-extubate" class="btn btn-blue" onclick="extubatePatient()" disabled>Extubate</button>
+            <button id="btn-next" class="btn btn-ghost" onclick="nextDay()" disabled>Next Day</button>
+          </div>
+          <h3 class="text-sm font-semibold text-slate-700 mb-2">3. Targeted Diagnostics & Interventions</h3>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+            <button class="btn btn-ghost" onclick="investigate('cardiac')">Echo / PLR</button>
+            <button class="btn btn-ghost" onclick="investigate('diaphragm')">Diaphragm US / MRC</button>
+            <button class="btn btn-ghost" onclick="investigate('metabolic')">P/K/Mg / Thyroid</button>
+            <button class="btn btn-ghost" onclick="investigate('airway')">Cuff Leak / Bronch</button>
+            <button class="btn btn-ghost" onclick="intervene('diuresis')">Diuresis</button>
+            <button class="btn btn-ghost" onclick="intervene('imt')">IMT / Mobilize</button>
+            <button class="btn btn-ghost" onclick="intervene('electrolytes')">Electrolyte Repletion</button>
+            <button class="btn btn-ghost" onclick="intervene('bronchodilators')">Bronchodilators</button>
+            <button class="btn btn-ghost" onclick="intervene('sepsisTreatment')">Sepsis Control</button>
+            <button class="btn btn-ghost" onclick="intervene('cognitiveProtocol')">Delirium Protocol</button>
+            <button class="btn btn-ghost" onclick="intervene('steroids')">Airway Steroids</button>
+            <button id="btn-trach" class="btn btn-ghost" onclick="performTracheostomy()" disabled>Tracheostomy (≥Day 7)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-lg font-semibold text-slate-800">Clinical Log</h2>
+            <button class="text-xs text-slate-500 hover:text-slate-700" onclick="clearLog()">Clear</button>
+          </div>
+          <div id="log-area">
+            <p class="log-entry text-slate-600">
+              <span class="log-tag text-slate-500">[System]</span>Select a scenario to initialise the physiology engine.
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="debrief-modal" class="modal-overlay">
+    <div class="card max-w-xl w-full mx-4">
+      <h2 id="debrief-title" class="text-2xl font-bold mb-1 text-slate-900"></h2>
+      <p id="debrief-status" class="text-sm text-slate-700 mb-3"></p>
+      <div id="debrief-details" class="text-sm space-y-2 border rounded-xl p-3 bg-slate-50"></div>
+      <button class="btn btn-blue w-full mt-4" onclick="restartSimulation()">Restart Simulation</button>
+    </div>
+  </div>
+
+  <script>
+    const BASE_PATIENT = {
+      day:1,ventDays:1,sbtAttempts:0,failedWeans:0,weaningCategory:'Simple',
+      screenPassed:false,sbtSuccess:false,extubated:false,trached:false,scenarioKey:null,
+      cardiacReserve:90,diaphragmStrength:90,electrolyteBalance:90,airwayResistance:90,
+      sepsisStatus:90,cognitiveStatus:90,airwayEdemaRisk:0,steroidProphylaxis:false,
+      fio2:0.4,peep:5,
+      pfRatio:320,rsbi:50,cstat:35,paco2:44,ph:7.38,vdvt:0.32,
+      p01:2.2,mip:-30,tvkg:6.8,wob:0.9,cuffLeak:22
+    };
+
+    const SCENARIOS={
+      simple:{name:'Simple – resolved pneumonia',diagnosis:'Resolved pneumonia with good reserve.',physio:{
+        cardiacReserve:90,diaphragmStrength:90,electrolyteBalance:90,airwayResistance:90,
+        sepsisStatus:90,cognitiveStatus:90,airwayEdemaRisk:10,pfRatio:320,rsbi:45,
+        cstat:35,paco2:42,ph:7.40,vdvt:0.3,p01:2.0,mip:-32,tvkg:6.5,wob:0.8,cuffLeak:25
+      },baseFailure:25},
+      cardiac:{name:'Cardiac – WiPO risk',diagnosis:'Decompensated heart failure / WiPO.',physio:{
+        cardiacReserve:40,diaphragmStrength:80,electrolyteBalance:90,airwayResistance:90,
+        sepsisStatus:85,cognitiveStatus:90,airwayEdemaRisk:10,pfRatio:220,rsbi:65,
+        cstat:22,paco2:38,ph:7.44,vdvt:0.4,p01:1.5,mip:-28,tvkg:7.0,wob:1.4,cuffLeak:25
+      },baseFailure:60},
+      neuromuscular:{name:'Neuromuscular – CIAW/DD',diagnosis:'Critical illness weakness / diaphragm dysfunction.',physio:{
+        cardiacReserve:90,diaphragmStrength:30,electrolyteBalance:90,airwayResistance:90,
+        sepsisStatus:80,cognitiveStatus:90,airwayEdemaRisk:10,pfRatio:300,rsbi:90,
+        cstat:33,paco2:50,ph:7.33,vdvt:0.36,p01:3.0,mip:-18,tvkg:4.5,wob:1.6,cuffLeak:24
+      },baseFailure:70},
+      metabolic:{name:'Metabolic – electrolytes',diagnosis:'Hypophosphatemia / hypokalemia.',physio:{
+        cardiacReserve:80,diaphragmStrength:60,electrolyteBalance:25,airwayResistance:90,
+        sepsisStatus:85,cognitiveStatus:90,airwayEdemaRisk:10,pfRatio:280,rsbi:80,
+        cstat:30,paco2:48,ph:7.32,vdvt:0.42,p01:3.2,mip:-22,tvkg:5.2,wob:1.5,cuffLeak:23
+      },baseFailure:55},
+      airway:{name:'Airway – stridor risk',diagnosis:'Laryngeal edema with high stridor risk.',physio:{
+        cardiacReserve:90,diaphragmStrength:90,electrolyteBalance:90,airwayResistance:90,
+        sepsisStatus:90,cognitiveStatus:90,airwayEdemaRisk:90,pfRatio:310,rsbi:50,
+        cstat:34,paco2:40,ph:7.40,vdvt:0.3,p01:2.2,mip:-30,tvkg:6.2,wob:0.9,cuffLeak:5
+      },baseFailure:35},
+      copd:{name:'COPD – auto-PEEP',diagnosis:'COPD with dynamic hyperinflation.',physio:{
+        cardiacReserve:80,diaphragmStrength:75,electrolyteBalance:90,airwayResistance:40,
+        sepsisStatus:80,cognitiveStatus:90,airwayEdemaRisk:10,pfRatio:260,rsbi:85,
+        cstat:24,paco2:55,ph:7.35,vdvt:0.5,p01:3.8,mip:-24,tvkg:4.8,wob:1.9,cuffLeak:23
+      },baseFailure:65},
+      sepsis:{name:'Sepsis – high demand',diagnosis:'Ongoing sepsis with high metabolic demand.',physio:{
+        cardiacReserve:70,diaphragmStrength:60,electrolyteBalance:80,airwayResistance:85,
+        sepsisStatus:30,cognitiveStatus:80,airwayEdemaRisk:10,pfRatio:220,rsbi:95,
+        cstat:26,paco2:50,ph:7.30,vdvt:0.46,p01:3.5,mip:-22,tvkg:5.0,wob:2.0,cuffLeak:24
+      },baseFailure:75},
+      cognitive:{name:'Cognitive – delirium',diagnosis:'Severe delirium and sleep disruption.',physio:{
+        cardiacReserve:90,diaphragmStrength:85,electrolyteBalance:90,airwayResistance:90,
+        sepsisStatus:85,cognitiveStatus:30,airwayEdemaRisk:15,pfRatio:300,rsbi:70,
+        cstat:33,paco2:46,ph:7.36,vdvt:0.35,p01:3.0,mip:-28,tvkg:6.0,wob:1.2,cuffLeak:24
+      },baseFailure:50}
+    };
+
+    let patient=structuredClone(BASE_PATIENT);
+
+    function log(msg,type='info'){
+      const area=document.getElementById('log-area');
+      const p=document.createElement('p');
+      p.classList.add('log-entry');
+      const cls=type==='fail'?'log-fail':type==='success'?'log-success':'log-info';
+      p.innerHTML=`<span class="log-tag ${cls}">[Day ${patient.day}]</span>${msg}`;
+      area.prepend(p);
+      if(area.children.length>80)area.removeChild(area.lastChild);
+    }
+    function clearLog(){document.getElementById('log-area').innerHTML='';}
+
+    function badgeStatus(v,gL,gH,wL,wH){
+      if(v>=gL&&v<=gH)return'ok';
+      if(v>=wL&&v<=wH)return'warn';
+      return'bad';
+    }
+    function setBadge(valId,badgeId,val,cls){
+      document.getElementById(valId).textContent=val;
+      const b=document.getElementById(badgeId);
+      b.className='badge '+(cls==='ok'?'badge-ok':cls==='warn'?'badge-warn':'badge-bad');
+      b.textContent=cls==='ok'?'OK':cls==='warn'?'Borderline':'Abnormal';
+    }
+
+    function updateUI(){
+      document.getElementById('ui-day').textContent=patient.day;
+      document.getElementById('ui-vent').textContent=patient.ventDays;
+      document.getElementById('ui-sbt-count').textContent=patient.sbtAttempts;
+      document.getElementById('ui-fails').textContent=patient.failedWeans;
+
+      const wean=document.getElementById('ui-wean-cat');
+      wean.textContent=patient.weaningCategory;
+      wean.className='badge '+(patient.weaningCategory==='Simple'?'badge-ok':patient.weaningCategory==='Difficult'?'badge-warn':'badge-bad');
+
+      document.getElementById('ui-scenario-label').textContent=patient.scenarioKey?
+        `Scenario: ${SCENARIOS[patient.scenarioKey].name}`:'Scenario: None selected';
+
+      // numeric
+      document.getElementById('pf-val').textContent=patient.pfRatio.toFixed(0);
+      document.getElementById('rsbi-val').textContent=patient.rsbi.toFixed(0);
+      document.getElementById('cstat-val').textContent=patient.cstat.toFixed(0);
+      document.getElementById('paco2-val').textContent=patient.paco2.toFixed(0);
+      document.getElementById('ph-val').textContent=patient.ph.toFixed(2);
+      document.getElementById('vdvt-val').textContent=patient.vdvt.toFixed(2);
+      document.getElementById('p01-val').textContent=patient.p01.toFixed(1);
+      document.getElementById('mip-val').textContent=patient.mip.toFixed(0);
+      document.getElementById('tvkg-val').textContent=patient.tvkg.toFixed(1);
+      document.getElementById('wob-val').textContent=patient.wob.toFixed(1);
+      document.getElementById('cuff-val').textContent=patient.cuffLeak.toFixed(0);
+
+      let s=badgeStatus(patient.pfRatio,200,500,150,199);setBadge('pf-val','pf-badge',patient.pfRatio.toFixed(0),s);
+      s=badgeStatus(patient.rsbi,0,80,81,105);setBadge('rsbi-val','rsbi-badge',patient.rsbi.toFixed(0),s);
+      s=badgeStatus(patient.cstat,25,100,18,24);setBadge('cstat-val','cstat-badge',patient.cstat.toFixed(0),s);
+      s=badgeStatus(patient.vdvt,0,0.6,0.61,0.7);setBadge('vdvt-val','vdvt-badge',patient.vdvt.toFixed(2),s);
+      s=badgeStatus(patient.tvkg,4,8,3,9);setBadge('tvkg-val','tvkg-badge',patient.tvkg.toFixed(1),s);
+      s=badgeStatus(patient.paco2,35,50,30,60);setBadge('paco2-val','paco2-badge',patient.paco2.toFixed(0),s);
+      s=badgeStatus(patient.ph,7.32,7.45,7.28,7.49);setBadge('ph-val','ph-badge',patient.ph.toFixed(2),s);
+      s=badgeStatus(patient.p01,1.0,3.5,0.7,4.0);setBadge('p01-val','p01-badge',patient.p01.toFixed(1),s);
+      s=badgeStatus(patient.wob,0.2,1.5,1.51,2.0);setBadge('wob-val','wob-badge',patient.wob.toFixed(1),s);
+      s=badgeStatus(patient.mip,-60,-20,-19,-15);setBadge('mip-val','mip-badge',patient.mip.toFixed(0),s);
+
+      let cuff='ok';if(patient.cuffLeak<15)cuff='bad';else if(patient.cuffLeak<20)cuff='warn';
+      const cb=document.getElementById('cuff-badge');
+      cb.className='badge '+(cuff==='ok'?'badge-ok':cuff==='warn'?'badge-warn':'badge-bad');
+      cb.textContent=cuff==='ok'?'Safe':cuff==='warn'?'Borderline':'High Risk';
+
+      document.getElementById('ui-cog').textContent=patient.cognitiveStatus>=80?'Calm / Interactive':patient.cognitiveStatus>=50?'Fluctuating':'Severe Delirium';
+      document.getElementById('ui-sepsis').textContent=patient.sepsisStatus>=80?'Low':patient.sepsisStatus>=50?'Moderate':'High / Ongoing';
+      document.getElementById('ui-cardio').textContent=patient.cardiacReserve>=80?'Preserved':patient.cardiacReserve>=50?'Borderline':'Fragile';
+
+      const hasSc=!!patient.scenarioKey&&!patient.extubated;
+      document.getElementById('btn-screen').disabled=!hasSc;
+      document.getElementById('btn-next').disabled=!hasSc;
+      document.getElementById('btn-sbt').disabled=!hasSc||!patient.screenPassed||patient.sbtSuccess;
+      document.getElementById('btn-extubate').disabled=!hasSc||!patient.sbtSuccess;
+      document.getElementById('btn-trach').disabled=!hasSc||patient.ventDays<7||patient.trached||patient.extubated;
+    }
+
+    function updateWeaningCategory(){
+      if(patient.failedWeans===0&&patient.sbtAttempts<=1)patient.weaningCategory='Simple';
+      else if(patient.failedWeans>0&&patient.day<=7)patient.weaningCategory='Difficult';
+      else if(patient.day>7)patient.weaningCategory='Prolonged';
+      if(patient.weaningCategory==='Prolonged'&&patient.ventDays>10&&!patient.trached&&!patient.extubated){
+        showDebrief(false,'IRREVERSIBLE PROLONGED FAILURE','Prolonged mechanical ventilation with repeated SBT failure – consider tracheostomy / LTAC.','PMV');
+      }
+    }
+
+    function startScenario(k){
+      const s=SCENARIOS[k];
+      patient=structuredClone(BASE_PATIENT);
+      Object.assign(patient,s.physio);
+      patient.scenarioKey=k;
+      patient.weaningCategory='Simple';
+      patient.sbtAttempts=0;patient.failedWeans=0;patient.screenPassed=false;patient.sbtSuccess=false;patient.extubated=false;patient.trached=false;
+      patient.day=1;patient.ventDays=1;
+      log('<b>'+s.name+'</b> selected. Entering weaning phase.', 'info');
+      updateUI();
+    }
+
+    function nextDay(){
+      if(!patient.scenarioKey||patient.extubated)return;
+      patient.day++;patient.ventDays++;patient.screenPassed=false;
+
+      if(patient.diaphragmStrength>30&&patient.diaphragmStrength<95)patient.diaphragmStrength-=2;
+      if(patient.sepsisStatus<50){
+        patient.cardiacReserve=Math.max(20,patient.cardiacReserve-3);
+        patient.pfRatio=Math.max(120,patient.pfRatio-10);
+        patient.wob=Math.min(3.0,patient.wob+0.1);
+      }else patient.pfRatio=Math.min(450,patient.pfRatio+5);
+      patient.rsbi=Math.max(40,patient.rsbi+(100-patient.diaphragmStrength)/80+(100-patient.cognitiveStatus)/120);
+      if(patient.scenarioKey==='simple'||patient.scenarioKey==='sepsis')patient.cstat=Math.min(40,patient.cstat+1);
+      if(patient.scenarioKey==='cognitive'&&patient.cognitiveStatus>40)patient.cognitiveStatus-=4;
+
+      log('New ICU day – physiology has evolved, repeat wean screen.', 'info');
+      updateWeaningCategory();updateUI();
+    }
+
+    function runWeanScreen(){
+      if(!patient.scenarioKey||patient.extubated)return;
+      const r=[];
+      if(patient.pfRatio<200)r.push('PF ratio < 200');
+      if(patient.fio2>0.5)r.push('FiO₂ > 0.5');
+      if(patient.peep>8)r.push('PEEP > 8');
+      if(patient.rsbi>105)r.push('RSBI > 105');
+      if(patient.cstat<25)r.push('Poor compliance');
+      if(patient.vdvt>0.6)r.push('VD/VT > 0.6');
+      if(patient.wob>1.5)r.push('High WOB');
+      if(patient.ph<7.32||patient.ph>7.45)r.push('pH outside 7.32–7.45');
+      if(patient.paco2>60||patient.paco2<30)r.push('PaCO₂ markedly abnormal');
+      if(patient.sepsisStatus<50)r.push('Sepsis burden high');
+      if(patient.cardiacReserve<50)r.push('Cardiac reserve low');
+      if(patient.cognitiveStatus<50)r.push('Delirium / poor cooperation');
+
+      if(r.length){
+        patient.screenPassed=false;
+        log('Wean screen <b>FAILED</b>: '+r.join('; '), 'fail');
+      }else{
+        patient.screenPassed=true;
+        log('Wean screen <b>PASSED</b>: safe to attempt SBT.', 'success');
+      }
+      updateUI();
+    }
+
+    function runSBT(){
+      if(!patient.screenPassed||!patient.scenarioKey||patient.extubated){log('Pass wean screen before SBT.', 'fail');return;}
+      patient.sbtAttempts++;
+      const s=SCENARIOS[patient.scenarioKey];
+      let failChance=s.baseFailure;
+      let dom='Global demand–capacity mismatch';
+
+      if(patient.pfRatio<200){failChance+=15;dom='Impaired oxygenation';}
+      if(patient.rsbi>105){failChance+=20;dom='Rapid shallow breathing';}
+      if(patient.cstat<25){failChance+=10;dom='Stiff respiratory system';}
+      if(patient.mip>-20){failChance+=15;dom='Weak inspiratory muscles';}
+      if(patient.sepsisStatus<50){failChance+=15;dom='High metabolic demand from sepsis';}
+      if(patient.cardiacReserve<50){failChance+=15;dom='WiPO / cardiac strain';}
+      if(patient.cognitiveStatus<50){failChance+=10;dom='Agitation / delirium';}
+
+      if(patient.rsbi<80&&patient.pfRatio>300&&patient.wob<1.2&&patient.mip<=-25)failChance-=15;
+      failChance=Math.min(Math.max(failChance,5),95);
+      const roll=Math.random()*100;
+
+      if(roll<failChance){
+        patient.failedWeans++;patient.sbtSuccess=false;patient.screenPassed=false;
+        log(`SBT <b>FAILED</b> (roll ${roll.toFixed(1)}% vs ${failChance.toFixed(1)}%). Dominant phenotype: <b>${dom}</b>.`, 'fail');
+        updateWeaningCategory();
+      }else{
+        patient.sbtSuccess=true;patient.screenPassed=false;
+        log('SBT <b>SUCCESS</b>: tolerated 30–120 min on low support with stable physiology.', 'success');
+      }
+      updateUI();
+    }
+
+    function investigate(domain){
+      if(!patient.scenarioKey||patient.extubated)return;
+      let m='';
+      if(domain==='cardiac')m=patient.cardiacReserve<50?'Echo/PLR: congestion and poor reserve – WiPO risk high.':'Echo/PLR: no major congestion or preload dependence.';
+      else if(domain==='diaphragm')m=patient.diaphragmStrength<50?'Diaphragm US/MRC: marked weakness – CIAW/DD likely.':'Diaphragm performance acceptable; weakness not dominant.';
+      else if(domain==='metabolic')m=patient.electrolyteBalance<50?'Labs: significant P/K/Mg deficits – correct aggressively.':'Electrolytes and thyroid panel reassuring.';
+      else if(domain==='airway')m=patient.airwayEdemaRisk>70||patient.cuffLeak<15?'Cuff leak low / edema signs – high stridor risk.':'Cuff leak adequate, airway risk low.';
+      log(`<b>Investigation – ${domain}</b>: ${m}`,'info');updateUI();
+    }
+
+    function intervene(action){
+      if(!patient.scenarioKey||patient.extubated)return;
+      let m='';
+      if(action==='diuresis'){
+        const d=patient.cardiacReserve<60?20:5;
+        patient.cardiacReserve=Math.min(100,patient.cardiacReserve+d);
+        patient.pfRatio=Math.min(450,patient.pfRatio+d*1.5);
+        patient.wob=Math.max(0.6,patient.wob-0.1);
+        m='Diuresis: congestion and WiPO risk reduced.';
+      }else if(action==='imt'){
+        const d=patient.diaphragmStrength<60?25:10;
+        patient.diaphragmStrength=Math.min(100,patient.diaphragmStrength+d);
+        patient.rsbi=Math.max(40,patient.rsbi-d/2);
+        patient.mip=Math.min(-15,patient.mip-4);
+        m='IMT/mobilization: inspiratory strength and RSBI improve.';
+      }else if(action==='electrolytes'){
+        const d=patient.electrolyteBalance<60?60:10;
+        patient.electrolyteBalance=Math.min(100,patient.electrolyteBalance+d);
+        patient.rsbi=Math.max(40,patient.rsbi-10);
+        patient.wob=Math.max(0.6,patient.wob-0.2);
+        m='Electrolyte repletion: contractility and endurance improve.';
+      }else if(action==='bronchodilators'){
+        const d=patient.airwayResistance<60?40:10;
+        patient.airwayResistance=Math.min(100,patient.airwayResistance+d);
+        patient.cstat=Math.min(40,patient.cstat+3);
+        patient.vdvt=Math.max(0.25,patient.vdvt-0.08);
+        patient.wob=Math.max(0.7,patient.wob-0.2);
+        m='Bronchodilators: auto-PEEP and dynamic hyperinflation reduced.';
+      }else if(action==='sepsisTreatment'){
+        const d=patient.sepsisStatus<60?40:10;
+        patient.sepsisStatus=Math.min(100,patient.sepsisStatus+d);
+        patient.pfRatio=Math.min(450,patient.pfRatio+10);
+        patient.wob=Math.max(0.7,patient.wob-0.1);
+        m='Sepsis control: metabolic demand and respiratory drive fall.';
+      }else if(action==='cognitiveProtocol'){
+        const d=patient.cognitiveStatus<60?35:10;
+        patient.cognitiveStatus=Math.min(100,patient.cognitiveStatus+d);
+        m='Delirium/sleep bundle: cooperation and safety improve.';
+      }else if(action==='steroids'){
+        patient.airwayEdemaRisk=10;patient.cuffLeak=Math.max(patient.cuffLeak,20);patient.steroidProphylaxis=true;
+        m='Peri-extubation steroids: laryngeal edema risk reduced, cuff leak better.';
+      }
+      log(`<b>Intervention – ${action}</b>: ${m}`,'success');updateUI();
+    }
+
+    function performTracheostomy(){
+      if(!patient.scenarioKey||patient.extubated||patient.trached||patient.ventDays<7){log('Tracheostomy usually for ≥7–10 days or clear airway indication.', 'fail');return;}
+      patient.trached=true;
+      patient.wob=Math.max(0.6,patient.wob-0.3);
+      patient.vdvt=Math.max(0.25,patient.vdvt-0.05);
+      patient.rsbi=Math.max(40,patient.rsbi-10);
+      log('Tracheostomy: dead space and resistive load fall, long-term weaning started.','success');
+      updateUI();
+    }
+
+    function extubatePatient(){
+      if(!patient.sbtSuccess||!patient.scenarioKey){log('Need a successful SBT before extubation.', 'fail');return;}
+      if(patient.scenarioKey==='airway'&&!patient.steroidProphylaxis&&patient.cuffLeak<15){
+        patient.sbtSuccess=false;patient.failedWeans++;
+        log('Extubation <b>FAILED</b>: severe stridor and reintubation – steroids/cuff leak were not addressed.','fail');
+        showDebrief(false,'REINTUBATION – AIRWAY FAILURE','High laryngeal edema risk without prophylaxis despite SBT success.','AIRWAY');
+        updateWeaningCategory();updateUI();return;
+      }
+      patient.extubated=true;
+      log(`Extubation <b>SUCCESS</b> on day ${patient.day} after ${patient.ventDays} ventilator days.`,'success');
+      showDebrief(true,'SUCCESSFUL LIBERATION',`Liberated on day ${patient.day} after ${patient.ventDays} days of ventilation.`);
+      updateUI();
+    }
+
+    function showDebrief(success,title,status,fType=null){
+      const m=document.getElementById('debrief-modal');
+      const s=patient.scenarioKey?SCENARIOS[patient.scenarioKey]:null;
+      document.getElementById('debrief-title').textContent=title;
+      document.getElementById('debrief-status').textContent=status;
+      let html='';
+      if(s){html+=`<p><b>Scenario</b>: ${s.name}</p><p><b>Hidden pathology</b>: <span class="text-red-700">${s.diagnosis}</span></p>`;}
+      html+=`<p><b>Weaning category</b>: ${patient.weaningCategory}</p>`;
+      html+=`<p><b>SBT attempts</b>: ${patient.sbtAttempts}</p>`;
+      html+=`<p><b>ICU days</b>: ${patient.day}</p>`;
+      html+=`<p><b>Physiology at decision</b> – PF ${patient.pfRatio.toFixed(0)}, RSBI ${patient.rsbi.toFixed(0)}, MIP ${patient.mip.toFixed(0)}, WOB ${patient.wob.toFixed(1)} J/L, VD/VT ${patient.vdvt.toFixed(2)}.</p>`;
+      if(success){
+        html+='<p class="mt-2 text-green-700"><b>Teaching:</b> Dominant limitation was corrected before SBT; airway risk and physiologic readiness were respected.</p>';
+      }else if(fType==='PMV'){
+        html+='<p class="mt-2 text-red-700"><b>Teaching:</b> Repeated SBTs without fixing the root cause → prolonged MV. Earlier tracheostomy/LTAC strategy may help.</p>';
+      }else if(fType==='AIRWAY'){
+        html+='<p class="mt-2 text-red-700"><b>Teaching:</b> Airway risk is independent of SBT success; cuff leak and steroid prophylaxis are critical.</p>';
+      }
+      document.getElementById('debrief-details').innerHTML=html;
+      m.classList.add('active');
+    }
+
+    function restartSimulation(){
+      patient=structuredClone(BASE_PATIENT);
+      document.getElementById('debrief-modal').classList.remove('active');
+      clearLog();
+      log('Simulation reset. Select a scenario to begin.', 'info');
+      updateUI();
+    }
+
+    (function init(){updateUI();})();
+  </script>
+</body>
+</html>
